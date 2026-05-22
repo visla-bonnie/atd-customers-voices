@@ -192,7 +192,7 @@
             <button type="submit" class="primary">Save Insight</button>
             <button type="button" class="secondary" id="resetBtn">Clear Form</button>
           </div>
-          <p class="hint">Data is saved in this browser using localStorage. Export to Excel regularly if teammates are collecting notes separately.</p>
+          <p class="hint">Shared team version: submissions are saved to the shared Google Sheet backend. Click Refresh Data to see the latest team entries.</p>
         </form>
       </div>
 
@@ -204,7 +204,7 @@
           <select id="departmentFilter"><option value="">All departments</option></select>
           <select id="priorityFilter"><option value="">All priorities</option><option>Hot</option><option>Warm</option><option>Cold</option></select>
           <button class="success" id="exportBtn">Export Excel</button>
-          <button class="danger" id="clearAllBtn">Clear All</button>
+          <button class="secondary" id="refreshBtn">Refresh Data</button>
         </div>
         <div class="table-wrap" id="tableWrap"></div>
       </div>
@@ -212,7 +212,9 @@
   </main>
 
   <script>
-    const STORAGE_KEY = 'atd_customer_voice_hub_v1';
+    const WEB_APP_URL = 'https://script.google.com/a/macros/visla.us/s/AKfycbzfdKVnarox8PurIUJA-3g7aMFnL5JrmuGbjP8R3RM7WxttSi9LD4g6gyF5hmigt2c7iQ/exec';
+
+    let recordsCache = [];
 
     const fields = [
       'date','teamMember','company','industry','customerType','department','jobTitle','videoTypes','currentTools','painPoints','featureRequests','vislaUnderstanding','toolsLookingFor','competitors','useCaseOpportunity','contentOpportunity','priority','followUpOwner','notes'
@@ -247,13 +249,8 @@
     const departmentFilter = document.getElementById('departmentFilter');
     const priorityFilter = document.getElementById('priorityFilter');
     const formTitle = document.getElementById('formTitle');
+    const submitBtn = form.querySelector('button[type="submit"]');
 
-    function loadData() {
-      try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; }
-      catch { return []; }
-    }
-
-    function saveData(data) { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }
     function today() { return new Date().toISOString().slice(0, 10); }
 
     function escapeHtml(value) {
@@ -265,15 +262,46 @@
         .replaceAll("'", '&#039;');
     }
 
-    function makeId() {
-      if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
-      return 'id-' + Date.now() + '-' + Math.random().toString(16).slice(2);
+    function setLoading(isLoading, message = 'Loading shared team data...') {
+      if (isLoading) tableWrap.innerHTML = `<div class="empty">${escapeHtml(message)}</div>`;
+    }
+
+    async function apiGetRecords() {
+      const response = await fetch(WEB_APP_URL + '?t=' + Date.now(), { method: 'GET' });
+      if (!response.ok) throw new Error('Failed to load data from Google Sheet backend.');
+      const data = await response.json();
+      if (!data.success) throw new Error(data.error || 'Backend returned an error.');
+      return data.records || [];
+    }
+
+    async function apiPost(payload) {
+      const response = await fetch(WEB_APP_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload)
+      });
+      if (!response.ok) throw new Error('Failed to save data to Google Sheet backend.');
+      const data = await response.json();
+      if (!data.success) throw new Error(data.error || 'Backend returned an error.');
+      return data;
+    }
+
+    async function loadSharedData() {
+      try {
+        setLoading(true);
+        recordsCache = await apiGetRecords();
+        renderTable();
+      } catch (err) {
+        tableWrap.innerHTML = `<div class="empty">Could not load shared data. Please check the Apps Script deployment access and Web App URL.<br><br>${escapeHtml(err.message)}</div>`;
+      }
     }
 
     function getFormData() {
       const record = {};
-      fields.forEach(field => { record[field] = document.getElementById(field).value.trim(); });
-      record.id = document.getElementById('editId').value || makeId();
+      fields.forEach(field => {
+        record[field] = document.getElementById(field).value.trim();
+      });
+      record.id = document.getElementById('editId').value || crypto.randomUUID();
       record.updatedAt = new Date().toISOString();
       return record;
     }
@@ -282,6 +310,7 @@
       document.getElementById('editId').value = record.id;
       fields.forEach(field => { document.getElementById(field).value = record[field] || ''; });
       formTitle.textContent = 'Edit Customer Insight';
+      submitBtn.textContent = 'Update Insight';
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
@@ -291,6 +320,7 @@
       document.getElementById('date').value = today();
       document.getElementById('priority').value = 'Warm';
       formTitle.textContent = 'Add Customer Insight';
+      submitBtn.textContent = 'Save Insight';
     }
 
     function filterData(data) {
@@ -312,10 +342,8 @@
       const departmentCurrent = departmentFilter.value;
       const industries = [...new Set(data.map(r => r.industry).filter(Boolean))].sort();
       const departments = [...new Set(data.map(r => r.department).filter(Boolean))].sort();
-
       industryFilter.innerHTML = '<option value="">All industries</option>' + industries.map(v => `<option>${escapeHtml(v)}</option>`).join('');
       departmentFilter.innerHTML = '<option value="">All departments</option>' + departments.map(v => `<option>${escapeHtml(v)}</option>`).join('');
-
       industryFilter.value = industries.includes(industryCurrent) ? industryCurrent : '';
       departmentFilter.value = departments.includes(departmentCurrent) ? departmentCurrent : '';
     }
@@ -328,22 +356,17 @@
     }
 
     function renderTable() {
-      const data = loadData();
-      updateFilters(data);
-      renderMetrics(data);
-      const filtered = filterData(data);
-
+      updateFilters(recordsCache);
+      renderMetrics(recordsCache);
+      const filtered = filterData(recordsCache);
       if (!filtered.length) {
-        tableWrap.innerHTML = '<div class="empty">No insights yet. Add your first customer conversation on the left.</div>';
+        tableWrap.innerHTML = '<div class="empty">No insights found. Add the first shared customer conversation on the left.</div>';
         return;
       }
-
       const headers = ['Actions', ...fields.map(f => columnLabels[f])];
       const rows = filtered.map(record => {
         const cells = fields.map(field => {
-          const value = field === 'priority'
-            ? `<span class="pill">${escapeHtml(record[field])}</span>`
-            : escapeHtml(record[field]);
+          const value = field === 'priority' ? `<span class="pill">${escapeHtml(record[field])}</span>` : escapeHtml(record[field]);
           return `<td>${value}</td>`;
         }).join('');
         return `<tr>
@@ -354,62 +377,61 @@
           ${cells}
         </tr>`;
       }).join('');
-
       tableWrap.innerHTML = `<table><thead><tr>${headers.map(h => `<th>${escapeHtml(h)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>`;
     }
 
     window.editRecord = function(id) {
-      const record = loadData().find(r => r.id === id);
+      const record = recordsCache.find(r => r.id === id);
       if (record) fillForm(record);
     };
 
-    window.deleteRecord = function(id) {
-      if (!confirm('Delete this insight?')) return;
-      const data = loadData().filter(r => r.id !== id);
-      saveData(data);
-      renderTable();
+    window.deleteRecord = async function(id) {
+      if (!confirm('Delete this shared insight from the Google Sheet?')) return;
+      try {
+        await apiPost({ action: 'delete', id });
+        await loadSharedData();
+      } catch (err) { alert('Delete failed: ' + err.message); }
     };
 
-    form.addEventListener('submit', event => {
+    form.addEventListener('submit', async event => {
       event.preventDefault();
       const record = getFormData();
-      if (!record.company && !record.painPoints && !record.featureRequests && !record.notes) {
-        alert('Please add at least a company, pain point, feature request, or note.');
+      if (!record.painPoints && !record.featureRequests && !record.notes) {
+        alert('Please add at least a pain point, feature request, or note.');
         return;
       }
-      const data = loadData();
-      const index = data.findIndex(r => r.id === record.id);
-      if (index >= 0) data[index] = record;
-      else data.unshift(record);
-      saveData(data);
-      resetForm();
-      renderTable();
+      const isEdit = Boolean(document.getElementById('editId').value);
+      submitBtn.disabled = true;
+      submitBtn.textContent = isEdit ? 'Updating...' : 'Saving...';
+      try {
+        await apiPost({ action: isEdit ? 'update' : 'create', record });
+        resetForm();
+        await loadSharedData();
+      } catch (err) {
+        alert('Save failed: ' + err.message);
+      } finally {
+        submitBtn.disabled = false;
+        if (!document.getElementById('editId').value) submitBtn.textContent = 'Save Insight';
+      }
     });
 
     document.getElementById('resetBtn').addEventListener('click', resetForm);
-
-    document.getElementById('clearAllBtn').addEventListener('click', () => {
-      if (!confirm('Clear all saved insights from this browser? Export first if needed.')) return;
-      localStorage.removeItem(STORAGE_KEY);
-      renderTable();
-    });
+    document.getElementById('refreshBtn').addEventListener('click', loadSharedData);
 
     document.getElementById('exportBtn').addEventListener('click', () => {
-      const data = filterData(loadData());
-      if (!data.length) {
-        alert('No records to export.');
-        return;
-      }
+      const data = filterData(recordsCache);
+      if (!data.length) { alert('No records to export.'); return; }
       const exportRows = data.map(record => {
         const row = {};
         fields.forEach(field => row[columnLabels[field]] = record[field] || '');
+        row['Created At'] = record.createdAt || '';
         row['Last Updated'] = record.updatedAt || '';
         return row;
       });
       const worksheet = XLSX.utils.json_to_sheet(exportRows);
       const workbook = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(workbook, worksheet, 'Customer Voice');
-      XLSX.writeFile(workbook, 'ATD_Customer_Voice_Research.xlsx');
+      XLSX.writeFile(workbook, 'Visla_ATD_Customer_Voice_Research.xlsx');
     });
 
     [searchInput, industryFilter, departmentFilter, priorityFilter].forEach(el => {
@@ -418,7 +440,7 @@
     });
 
     resetForm();
-    renderTable();
+    loadSharedData();
   </script>
 </body>
 </html>
