@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ATD Customer Voice Hub</title>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <style>
+    :root {
+      --blue: #2563eb;
+      --blue-dark: #1d4ed8;
+      --bg: #f6f8fb;
+      --card: #ffffff;
+      --text: #172033;
+      --muted: #667085;
+      --border: #d9e1ef;
+      --danger: #dc2626;
+      --success: #15803d;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Inter, Arial, sans-serif; background: var(--bg); color: var(--text); }
+    header { background: linear-gradient(135deg, #2563eb, #4f46e5); color: white; padding: 28px 36px; }
+    header h1 { margin: 0 0 8px; font-size: 30px; }
+    header p { margin: 0; max-width: 920px; opacity: 0.95; line-height: 1.5; }
+    .container { max-width: 1500px; margin: 0 auto; padding: 24px; }
+    .dashboard { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 20px; }
+    .metric-card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px; box-shadow: 0 8px 20px rgba(15,23,42,0.04); }
+    .metric-card span { display: block; color: var(--muted); font-size: 13px; margin-bottom: 8px; }
+    .metric-card strong { font-size: 26px; }
+    .layout { display: grid; grid-template-columns: 430px 1fr; gap: 20px; align-items: start; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 22px; box-shadow: 0 8px 20px rgba(15,23,42,0.04); }
+    h2 { margin: 0 0 16px; font-size: 21px; }
+    label { display: block; font-weight: 650; margin: 14px 0 7px; font-size: 14px; }
+    input, select, textarea { width: 100%; border: 1px solid var(--border); border-radius: 12px; padding: 11px 12px; font-size: 14px; font-family: inherit; background: white; color: var(--text); }
+    textarea { min-height: 82px; resize: vertical; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .button-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+    button { border: none; border-radius: 999px; padding: 11px 16px; font-weight: 700; cursor: pointer; font-size: 14px; transition: 0.15s ease; }
+    .primary { background: var(--blue); color: white; }
+    .primary:hover { background: var(--blue-dark); }
+    .secondary { background: #eef4ff; color: var(--blue); }
+    .danger { background: #fee2e2; color: var(--danger); }
+    .success { background: #dcfce7; color: var(--success); }
+    .toolbar { display: grid; grid-template-columns: 1.2fr repeat(3, 1fr) auto auto; gap: 10px; margin-bottom: 16px; align-items: center; }
+    .table-wrap { overflow: auto; border: 1px solid var(--border); border-radius: 14px; max-height: 720px; }
+    table { border-collapse: collapse; min-width: 1900px; width: 100%; background: white; }
+    th, td { border-bottom: 1px solid var(--border); padding: 10px 12px; text-align: left; vertical-align: top; font-size: 13px; max-width: 260px; }
+    th { position: sticky; top: 0; background: #f8fafc; z-index: 1; font-size: 12px; color: #344054; text-transform: uppercase; letter-spacing: 0.03em; }
+    td .small-btn { padding: 7px 10px; font-size: 12px; margin-right: 6px; }
+    .pill { display: inline-block; padding: 4px 9px; border-radius: 999px; background: #eef2ff; color: #3730a3; font-size: 12px; font-weight: 700; }
+    .hint { color: var(--muted); font-size: 13px; line-height: 1.5; margin-top: 8px; }
+    .empty { padding: 30px; text-align: center; color: var(--muted); }
+    @media (max-width: 1100px) { .layout, .dashboard { grid-template-columns: 1fr; } .toolbar { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>ATD Customer Voice Hub</h1>
+    <p>Capture real customer conversations from ATD and turn them into Visla use cases, blogs, videos, webinars, product messaging, and feature ideas.</p>
+  </header>
+
+  <main class="container">
+    <section class="dashboard">
+      <div class="metric-card"><span>Total Insights</span><strong id="totalCount">0</strong></div>
+      <div class="metric-card"><span>Hot Opportunities</span><strong id="hotCount">0</strong></div>
+      <div class="metric-card"><span>Industries</span><strong id="industryCount">0</strong></div>
+      <div class="metric-card"><span>Feature Requests</span><strong id="featureCount">0</strong></div>
+    </section>
+
+    <section class="layout">
+      <div class="card">
+        <h2 id="formTitle">Add Customer Insight</h2>
+        <form id="insightForm">
+          <input type="hidden" id="editId" />
+
+          <div class="row">
+            <div>
+              <label for="date">Date</label>
+              <input type="date" id="date" />
+            </div>
+            <div>
+              <label for="teamMember">Team Member</label>
+              <input type="text" id="teamMember" placeholder="Who captured this?" />
+            </div>
+          </div>
+
+          <label for="company">Company / Customer Name</label>
+          <input type="text" id="company" placeholder="Optional" />
+
+          <div class="row">
+            <div>
+              <label for="industry">Industry</label>
+              <select id="industry">
+                <option value="">Select</option>
+                <option>Higher Education</option>
+                <option>K-12 Education</option>
+                <option>Corporate Training</option>
+                <option>Technology / SaaS</option>
+                <option>Healthcare</option>
+                <option>Financial Services</option>
+                <option>Manufacturing</option>
+                <option>Government / Nonprofit</option>
+                <option>Consulting / Agency</option>
+                <option>Other</option>
+              </select>
+            </div>
+            <div>
+              <label for="customerType">Customer Type</label>
+              <select id="customerType">
+                <option value="">Select</option>
+                <option>Enterprise</option>
+                <option>Mid-market</option>
+                <option>SMB</option>
+                <option>University / College</option>
+                <option>School / District</option>
+                <option>Agency / Consultant</option>
+                <option>Vendor / Partner</option>
+                <option>Other</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="row">
+            <div>
+              <label for="department">Department / Team</label>
+              <select id="department">
+                <option value="">Select</option>
+                <option>L&D / Training</option>
+                <option>HR / Talent Development</option>
+                <option>Instructional Design</option>
+                <option>Sales Enablement</option>
+                <option>Marketing</option>
+                <option>Customer Success</option>
+                <option>Internal Communications</option>
+                <option>Operations</option>
+                <option>Education Administration</option>
+                <option>Other</option>
+              </select>
+            </div>
+            <div>
+              <label for="jobTitle">Job Title</label>
+              <input type="text" id="jobTitle" placeholder="e.g. L&D Director" />
+            </div>
+          </div>
+
+          <label for="videoTypes">Usual Video Types They Work On</label>
+          <textarea id="videoTypes" placeholder="Onboarding, compliance, training, internal updates, customer education..."></textarea>
+
+          <label for="currentTools">Current Workflow / Tools</label>
+          <textarea id="currentTools" placeholder="PPT, Loom, Canva, Camtasia, Synthesia, agency, manual editing..."></textarea>
+
+          <label for="painPoints">Pain Points</label>
+          <textarea id="painPoints" placeholder="What takes too long? What is painful? What is expensive or hard to scale?"></textarea>
+
+          <label for="featureRequests">Feature Requests</label>
+          <textarea id="featureRequests" placeholder="What features are they looking for?"></textarea>
+
+          <label for="vislaUnderstanding">How They Understand “What Visla Is”</label>
+          <textarea id="vislaUnderstanding" placeholder="How did they describe Visla? Their own words are gold."></textarea>
+
+          <label for="toolsLookingFor">What Kind of Tools Are They Looking For?</label>
+          <textarea id="toolsLookingFor" placeholder="AI video generator, LMS video tool, avatar tool, workflow automation..."></textarea>
+
+          <label for="competitors">Competitors / Tools Mentioned</label>
+          <input type="text" id="competitors" placeholder="Synthesia, HeyGen, Loom, Camtasia, Canva, Vimeo..." />
+
+          <label for="useCaseOpportunity">Use Case Opportunity</label>
+          <textarea id="useCaseOpportunity" placeholder="What page/use case should we create from this insight?"></textarea>
+
+          <label for="contentOpportunity">Content Opportunity</label>
+          <textarea id="contentOpportunity" placeholder="Blog, video, webinar, SEO page, sales deck idea..."></textarea>
+
+          <div class="row">
+            <div>
+              <label for="priority">Priority</label>
+              <select id="priority">
+                <option>Warm</option>
+                <option>Hot</option>
+                <option>Cold</option>
+              </select>
+            </div>
+            <div>
+              <label for="followUpOwner">Follow-up Owner</label>
+              <input type="text" id="followUpOwner" placeholder="Optional" />
+            </div>
+          </div>
+
+          <label for="notes">Notes / Direct Quotes</label>
+          <textarea id="notes" placeholder="Exact customer quotes, context, booth conversation notes..."></textarea>
+
+          <div class="button-row">
+            <button type="submit" class="primary">Save Insight</button>
+            <button type="button" class="secondary" id="resetBtn">Clear Form</button>
+          </div>
+          <p class="hint">Data is saved in this browser using localStorage. Export to Excel regularly if teammates are collecting notes separately.</p>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>Insight Library</h2>
+        <div class="toolbar">
+          <input type="text" id="searchInput" placeholder="Search customer notes, pain points, features..." />
+          <select id="industryFilter"><option value="">All industries</option></select>
+          <select id="departmentFilter"><option value="">All departments</option></select>
+          <select id="priorityFilter"><option value="">All priorities</option><option>Hot</option><option>Warm</option><option>Cold</option></select>
+          <button class="success" id="exportBtn">Export Excel</button>
+          <button class="danger" id="clearAllBtn">Clear All</button>
+        </div>
+        <div class="table-wrap" id="tableWrap"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const STORAGE_KEY = 'atd_customer_voice_hub_v1';
+
+    const fields = [
+      'date','teamMember','company','industry','customerType','department','jobTitle','videoTypes','currentTools','painPoints','featureRequests','vislaUnderstanding','toolsLookingFor','competitors','useCaseOpportunity','contentOpportunity','priority','followUpOwner','notes'
+    ];
+
+    const columnLabels = {
+      date: 'Date',
+      teamMember: 'Team Member',
+      company: 'Company / Customer Name',
+      industry: 'Industry',
+      customerType: 'Customer Type',
+      department: 'Department / Team',
+      jobTitle: 'Job Title',
+      videoTypes: 'Usual Video Types They Work On',
+      currentTools: 'Current Workflow / Tools',
+      painPoints: 'Pain Points',
+      featureRequests: 'Feature Requests',
+      vislaUnderstanding: 'How They Understand What Visla Is',
+      toolsLookingFor: 'What Kind of Tools They Are Looking For',
+      competitors: 'Competitors / Tools Mentioned',
+      useCaseOpportunity: 'Use Case Opportunity',
+      contentOpportunity: 'Content Opportunity',
+      priority: 'Priority',
+      followUpOwner: 'Follow-up Owner',
+      notes: 'Notes / Direct Quotes'
+    };
+
+    const form = document.getElementById('insightForm');
+    const tableWrap = document.getElementById('tableWrap');
+    const searchInput = document.getElementById('searchInput');
+    const industryFilter = document.getElementById('industryFilter');
+    const departmentFilter = document.getElementById('departmentFilter');
+    const priorityFilter = document.getElementById('priorityFilter');
+    const formTitle = document.getElementById('formTitle');
+
+    function loadData() {
+      try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; }
+      catch { return []; }
+    }
+
+    function saveData(data) { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }
+    function today() { return new Date().toISOString().slice(0, 10); }
+
+    function escapeHtml(value) {
+      return String(value || '')
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#039;');
+    }
+
+    function makeId() {
+      if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+      return 'id-' + Date.now() + '-' + Math.random().toString(16).slice(2);
+    }
+
+    function getFormData() {
+      const record = {};
+      fields.forEach(field => { record[field] = document.getElementById(field).value.trim(); });
+      record.id = document.getElementById('editId').value || makeId();
+      record.updatedAt = new Date().toISOString();
+      return record;
+    }
+
+    function fillForm(record) {
+      document.getElementById('editId').value = record.id;
+      fields.forEach(field => { document.getElementById(field).value = record[field] || ''; });
+      formTitle.textContent = 'Edit Customer Insight';
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function resetForm() {
+      form.reset();
+      document.getElementById('editId').value = '';
+      document.getElementById('date').value = today();
+      document.getElementById('priority').value = 'Warm';
+      formTitle.textContent = 'Add Customer Insight';
+    }
+
+    function filterData(data) {
+      const q = searchInput.value.toLowerCase().trim();
+      const industry = industryFilter.value;
+      const department = departmentFilter.value;
+      const priority = priorityFilter.value;
+      return data.filter(record => {
+        const searchable = fields.map(f => record[f]).join(' ').toLowerCase();
+        return (!q || searchable.includes(q)) &&
+               (!industry || record.industry === industry) &&
+               (!department || record.department === department) &&
+               (!priority || record.priority === priority);
+      });
+    }
+
+    function updateFilters(data) {
+      const industryCurrent = industryFilter.value;
+      const departmentCurrent = departmentFilter.value;
+      const industries = [...new Set(data.map(r => r.industry).filter(Boolean))].sort();
+      const departments = [...new Set(data.map(r => r.department).filter(Boolean))].sort();
+
+      industryFilter.innerHTML = '<option value="">All industries</option>' + industries.map(v => `<option>${escapeHtml(v)}</option>`).join('');
+      departmentFilter.innerHTML = '<option value="">All departments</option>' + departments.map(v => `<option>${escapeHtml(v)}</option>`).join('');
+
+      industryFilter.value = industries.includes(industryCurrent) ? industryCurrent : '';
+      departmentFilter.value = departments.includes(departmentCurrent) ? departmentCurrent : '';
+    }
+
+    function renderMetrics(data) {
+      document.getElementById('totalCount').textContent = data.length;
+      document.getElementById('hotCount').textContent = data.filter(r => r.priority === 'Hot').length;
+      document.getElementById('industryCount').textContent = new Set(data.map(r => r.industry).filter(Boolean)).size;
+      document.getElementById('featureCount').textContent = data.filter(r => r.featureRequests).length;
+    }
+
+    function renderTable() {
+      const data = loadData();
+      updateFilters(data);
+      renderMetrics(data);
+      const filtered = filterData(data);
+
+      if (!filtered.length) {
+        tableWrap.innerHTML = '<div class="empty">No insights yet. Add your first customer conversation on the left.</div>';
+        return;
+      }
+
+      const headers = ['Actions', ...fields.map(f => columnLabels[f])];
+      const rows = filtered.map(record => {
+        const cells = fields.map(field => {
+          const value = field === 'priority'
+            ? `<span class="pill">${escapeHtml(record[field])}</span>`
+            : escapeHtml(record[field]);
+          return `<td>${value}</td>`;
+        }).join('');
+        return `<tr>
+          <td>
+            <button class="secondary small-btn" onclick="editRecord('${record.id}')">Edit</button>
+            <button class="danger small-btn" onclick="deleteRecord('${record.id}')">Delete</button>
+          </td>
+          ${cells}
+        </tr>`;
+      }).join('');
+
+      tableWrap.innerHTML = `<table><thead><tr>${headers.map(h => `<th>${escapeHtml(h)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>`;
+    }
+
+    window.editRecord = function(id) {
+      const record = loadData().find(r => r.id === id);
+      if (record) fillForm(record);
+    };
+
+    window.deleteRecord = function(id) {
+      if (!confirm('Delete this insight?')) return;
+      const data = loadData().filter(r => r.id !== id);
+      saveData(data);
+      renderTable();
+    };
+
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      const record = getFormData();
+      if (!record.company && !record.painPoints && !record.featureRequests && !record.notes) {
+        alert('Please add at least a company, pain point, feature request, or note.');
+        return;
+      }
+      const data = loadData();
+      const index = data.findIndex(r => r.id === record.id);
+      if (index >= 0) data[index] = record;
+      else data.unshift(record);
+      saveData(data);
+      resetForm();
+      renderTable();
+    });
+
+    document.getElementById('resetBtn').addEventListener('click', resetForm);
+
+    document.getElementById('clearAllBtn').addEventListener('click', () => {
+      if (!confirm('Clear all saved insights from this browser? Export first if needed.')) return;
+      localStorage.removeItem(STORAGE_KEY);
+      renderTable();
+    });
+
+    document.getElementById('exportBtn').addEventListener('click', () => {
+      const data = filterData(loadData());
+      if (!data.length) {
+        alert('No records to export.');
+        return;
+      }
+      const exportRows = data.map(record => {
+        const row = {};
+        fields.forEach(field => row[columnLabels[field]] = record[field] || '');
+        row['Last Updated'] = record.updatedAt || '';
+        return row;
+      });
+      const worksheet = XLSX.utils.json_to_sheet(exportRows);
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, 'Customer Voice');
+      XLSX.writeFile(workbook, 'ATD_Customer_Voice_Research.xlsx');
+    });
+
+    [searchInput, industryFilter, departmentFilter, priorityFilter].forEach(el => {
+      el.addEventListener('input', renderTable);
+      el.addEventListener('change', renderTable);
+    });
+
+    resetForm();
+    renderTable();
+  </script>
+</body>
+</html>
